@@ -1,497 +1,762 @@
 
+
+# ============================================================
+# DBSCAN & K-MEANS CLUSTERING DASHBOARD
+# Built with Streamlit
+# ============================================================
+
+# Import required libraries
+
 import streamlit as st
-import pickle
 import pandas as pd
+import numpy as np
+import pickle
+import os
 import plotly.express as px
 import plotly.graph_objects as go
-import os
 
-# ==========================================
-# PAGE CONFIGURATION
-# ==========================================
+from sklearn.decomposition import PCA
+from sklearn.preprocessing import StandardScaler
+from sklearn.cluster import DBSCAN, KMeans
+from sklearn.metrics import (
+    silhouette_score,
+    davies_bouldin_score,
+    calinski_harabasz_score
+)
+
+# ============================================================
+# 1. PAGE CONFIGURATION
+# ============================================================
 
 st.set_page_config(
     page_title="DBSCAN & K-Means Dashboard",
-    page_icon="📊",
+    page_icon="🔬",
     layout="wide"
 )
 
-# ==========================================
-# CUSTOM CSS
-# ==========================================
+# ============================================================
+# 2. CUSTOM DESIGN AND COLOURS
+# ============================================================
 
 st.markdown("""
 <style>
+
 .stApp {
-    background-color: #101827;
+    background-color: #F4F7FE;
+}
+
+h1 {
+    color: #4338CA;
+    font-weight: 800;
+}
+
+h2, h3 {
+    color: #172554;
+}
+
+[data-testid="stMetric"] {
+    background-color: white;
+    padding: 20px;
+    border-radius: 14px;
+    border-left: 5px solid #6C63FF;
+    box-shadow: 0px 3px 12px rgba(0,0,0,0.06);
+}
+
+div[data-testid="stMetricValue"] {
+    color: #4338CA;
+}
+
+.stButton > button {
+    background-color: #6C63FF;
+    color: white;
+    border-radius: 10px;
+    border: none;
+    padding: 10px 20px;
+}
+
+.stButton > button:hover {
+    background-color: #4338CA;
     color: white;
 }
 
-h1, h2, h3 {
-    color: #60A5FA;
-}
-
-.metric-card {
-    background: linear-gradient(135deg, #1e3a5f, #312e81);
-    padding: 20px;
-    border-radius: 12px;
-    border: 1px solid #475569;
-    text-align: center;
-}
-
-.metric-value {
-    font-size: 28px;
-    font-weight: bold;
-    color: #38BDF8;
-}
-
-.metric-label {
-    font-size: 15px;
-    color: #E2E8F0;
-}
-
-.status-card {
-    background-color: #183B36;
-    padding: 15px;
-    border-radius: 10px;
-    border-left: 5px solid #22C55E;
-}
-
-div[data-testid="stMetric"] {
-    background: #1E293B;
-    padding: 15px;
-    border-radius: 10px;
-    border: 1px solid #334155;
+[data-testid="stSidebar"] {
+    background-color: #E9ECFF;
 }
 
 </style>
 """, unsafe_allow_html=True)
 
-# ==========================================
-# LOAD PKL FILE
-# ==========================================
 
-st.sidebar.title("⚙️ Dashboard Settings")
-
-uploaded_file = st.sidebar.file_uploader(
-    "Upload PKL Evaluation File",
-    type=["pkl"]
-)
-
-pkl_path = "dbscan_kmeans_evaluation.pkl"
-
-try:
-    if uploaded_file is not None:
-        results = pickle.load(uploaded_file)
-
-    elif os.path.exists(pkl_path):
-        with open(pkl_path, "rb") as file:
-            results = pickle.load(file)
-
-    else:
-        st.warning("Please upload your PKL evaluation file.")
-        st.stop()
-
-except Exception as e:
-    st.error(f"Error loading PKL file: {e}")
-    st.stop()
-
-# ==========================================
-# EXTRACT RESULTS
-# ==========================================
-
-try:
-    km = results["K-Means"]
-    db = results["DBSCAN"]
-
-    km_sil = float(km["Silhouette Score"])
-    km_db = float(km["Davies-Bouldin Index"])
-    km_ch = float(km["Calinski-Harabasz Index"])
-
-    db_sil = float(db["Silhouette Score"])
-    db_db = float(db["Davies-Bouldin Index"])
-    db_ch = float(db["Calinski-Harabasz Index"])
-
-    noise = int(db.get("Noise Points", 0))
-
-except (KeyError, TypeError, ValueError) as e:
-    st.error(f"Invalid evaluation file structure: {e}")
-    st.stop()
-
-# ==========================================
-# HEADER
-# ==========================================
-
-st.title("📊 Clustering Algorithm Dashboard")
-
-st.markdown(
-    "### DBSCAN vs K-Means | Machine Learning Evaluation"
-)
-
-st.markdown(
-    "Analyze clustering performance using statistical "
-    "evaluation metrics and interactive visualizations."
-)
-
-st.divider()
-
-# ==========================================
-# MODEL STATUS
-# ==========================================
-
-st.subheader("🟢 Evaluation Status")
-
-col1, col2, col3 = st.columns(3)
-
-with col1:
-    st.markdown("""
-    <div class="status-card">
-    <h4>Evaluation File</h4>
-    <h3>Loaded Successfully</h3>
-    </div>
-    """, unsafe_allow_html=True)
-
-with col2:
-    st.markdown("""
-    <div class="status-card">
-    <h4>K-Means</h4>
-    <h3>Results Available</h3>
-    </div>
-    """, unsafe_allow_html=True)
-
-with col3:
-    st.markdown("""
-    <div class="status-card">
-    <h4>DBSCAN</h4>
-    <h3>Results Available</h3>
-    </div>
-    """, unsafe_allow_html=True)
-
-st.info(
-    "Training status: The PKL file contains evaluation results only. "
-    "Actual model training status and training progress are not stored."
-)
-
-st.divider()
-
-# ==========================================
-# KEY PERFORMANCE METRICS
-# ==========================================
-
-st.subheader("📈 Key Performance Indicators")
-
-c1, c2, c3, c4 = st.columns(4)
-
-with c1:
-    st.metric(
-        "K-Means Silhouette",
-        f"{km_sil:.3f}"
-    )
-
-with c2:
-    st.metric(
-        "DBSCAN Silhouette",
-        f"{db_sil:.3f}"
-    )
-
-with c3:
-    st.metric(
-        "DBSCAN Noise Points",
-        noise
-    )
-
-with c4:
-    st.metric(
-        "K-Means CH Index",
-        f"{km_ch:.3f}"
-    )
-
-st.divider()
-
-# ==========================================
-# COMPARISON DATAFRAME
-# ==========================================
-
-st.subheader("📋 Complete Model Comparison")
-
-df = pd.DataFrame({
-    "Metric": [
-        "Silhouette Score",
-        "Davies-Bouldin Index",
-        "Calinski-Harabasz Index"
-    ],
-    "K-Means": [
-        km_sil,
-        km_db,
-        km_ch
-    ],
-    "DBSCAN": [
-        db_sil,
-        db_db,
-        db_ch
-    ]
-})
-
-st.dataframe(
-    df.style.format({
-        "K-Means": "{:.3f}",
-        "DBSCAN": "{:.3f}"
-    }),
-    use_container_width=True,
-    hide_index=True
-)
-
-st.divider()
-
-# ==========================================
-# SILHOUETTE SCORE CHART
-# ==========================================
-
-st.subheader("📊 Silhouette Score Comparison")
-
-sil_df = pd.DataFrame({
-    "Algorithm": ["K-Means", "DBSCAN"],
-    "Score": [km_sil, db_sil]
-})
-
-fig1 = px.bar(
-    sil_df,
-    x="Algorithm",
-    y="Score",
-    color="Algorithm",
-    color_discrete_map={
-        "K-Means": "#38BDF8",
-        "DBSCAN": "#A78BFA"
-    },
-    text_auto=".3f",
-    title="Silhouette Score"
-)
-
-fig1.update_layout(
-    template="plotly_dark",
-    plot_bgcolor="#101827",
-    paper_bgcolor="#101827",
-    yaxis_title="Silhouette Score"
-)
-
-st.plotly_chart(fig1, use_container_width=True)
-
-# ==========================================
-# DAVIES BOULDIN CHART
-# ==========================================
-
-st.subheader("📉 Davies-Bouldin Index Comparison")
-
-dbi_df = pd.DataFrame({
-    "Algorithm": ["K-Means", "DBSCAN"],
-    "Index": [km_db, db_db]
-})
-
-fig2 = px.bar(
-    dbi_df,
-    x="Algorithm",
-    y="Index",
-    color="Algorithm",
-    color_discrete_map={
-        "K-Means": "#34D399",
-        "DBSCAN": "#F87171"
-    },
-    text_auto=".3f",
-    title="Davies-Bouldin Index"
-)
-
-fig2.update_layout(
-    template="plotly_dark",
-    plot_bgcolor="#101827",
-    paper_bgcolor="#101827"
-)
-
-st.plotly_chart(fig2, use_container_width=True)
-
-# ==========================================
-# CALINSKI HARABASZ CHART
-# ==========================================
-
-st.subheader("📈 Calinski-Harabasz Index Comparison")
-
-ch_df = pd.DataFrame({
-    "Algorithm": ["K-Means", "DBSCAN"],
-    "Index": [km_ch, db_ch]
-})
-
-fig3 = px.bar(
-    ch_df,
-    x="Algorithm",
-    y="Index",
-    color="Algorithm",
-    color_discrete_map={
-        "K-Means": "#FBBF24",
-        "DBSCAN": "#C084FC"
-    },
-    text_auto=".3f",
-    title="Calinski-Harabasz Index"
-)
-
-fig3.update_layout(
-    template="plotly_dark",
-    plot_bgcolor="#101827",
-    paper_bgcolor="#101827"
-)
-
-st.plotly_chart(fig3, use_container_width=True)
-
-st.divider()
-
-# ==========================================
-# HISTOGRAM
-# ==========================================
-
-st.subheader("📊 Evaluation Metrics Histogram")
-
-hist_df = pd.DataFrame({
-    "Metric": [
-        "Silhouette Score",
-        "Davies-Bouldin Index",
-        "Calinski-Harabasz Index"
-    ] * 2,
-    "Algorithm": [
-        "K-Means", "K-Means", "K-Means",
-        "DBSCAN", "DBSCAN", "DBSCAN"
-    ],
-    "Value": [
-        km_sil, km_db, km_ch,
-        db_sil, db_db, db_ch
-    ]
-})
-
-selected_algorithm = st.selectbox(
-    "Select Algorithm",
-    ["K-Means", "DBSCAN"]
-)
-
-filtered_hist = hist_df[
-    hist_df["Algorithm"] == selected_algorithm
-]
-
-fig4 = px.histogram(
-    filtered_hist,
-    x="Value",
-    color="Metric",
-    nbins=5,
-    title=f"{selected_algorithm} Saved Metric Values",
-    color_discrete_sequence=[
-        "#38BDF8",
-        "#F472B6",
-        "#A78BFA"
-    ]
-)
-
-fig4.update_layout(
-    template="plotly_dark",
-    plot_bgcolor="#101827",
-    paper_bgcolor="#101827",
-    xaxis_title="Raw Metric Value",
-    yaxis_title="Frequency"
-)
-
-st.plotly_chart(fig4, use_container_width=True)
-
-st.caption(
-    "Note: This histogram displays the saved metric values, "
-    "not the distribution of your original dataset. "
-    "The three metrics have different scales."
-)
-
-st.divider()
-
-# ==========================================
-# NOISE POINT ANALYSIS
-# ==========================================
-
-st.subheader("🔍 DBSCAN Noise Analysis")
-
-col1, col2 = st.columns(2)
-
-with col1:
-    st.metric(
-        "Total Noise Points",
-        noise
-    )
-
-with col2:
-    st.metric(
-        "DBSCAN Silhouette Score",
-        f"{db_sil:.3f}"
-    )
-
-if noise == 0:
-    st.success("No noise points were recorded in your saved results.")
-else:
-    st.warning(f"{noise} noise points were recorded.")
-
-# ==========================================
-# MODEL PERFORMANCE SUMMARY
-# ==========================================
-
-st.divider()
-
-st.subheader("🏆 Performance Summary")
-
-if km_sil > db_sil:
-    st.success(
-        "K-Means has the higher Silhouette Score, "
-        "indicating better cluster separation according to this metric."
-    )
-else:
-    st.success(
-        "DBSCAN has the higher Silhouette Score."
-    )
-
-if km_db < db_db:
-    st.info(
-        "K-Means has a lower Davies-Bouldin Index."
-    )
-else:
-    st.info(
-        "DBSCAN has a lower Davies-Bouldin Index."
-    )
-
-if km_ch > db_ch:
-    st.info(
-        "K-Means has a higher Calinski-Harabasz Index."
-    )
-else:
-    st.info(
-        "DBSCAN has a higher Calinski-Harabasz Index."
-    )
-
-st.warning(
-    "The DBSCAN Davies-Bouldin value is extremely high and its "
-    "Calinski-Harabasz value is very low. Review the clustering "
-    "results and cluster labels before drawing a final conclusion."
-)
-
-# ==========================================
-# DOWNLOAD REPORT
-# ==========================================
-
-st.divider()
-
-st.subheader("📥 Download Evaluation Report")
-
-csv = df.to_csv(index=False).encode("utf-8")
-
-st.download_button(
-    label="Download Results as CSV",
-    data=csv,
-    file_name="clustering_evaluation_report.csv",
-    mime="text/csv"
+# ============================================================
+# 3. APPLICATION TITLE
+# ============================================================
+
+st.title("🔬 DBSCAN & K-Means Clustering")
+st.write(
+    "An interactive machine learning dashboard "
+    "for exploring, training, and comparing clustering algorithms."
 )
 
 st.markdown("---")
 
+
+# ============================================================
+# 4. SIDEBAR
+# ============================================================
+
+st.sidebar.title("⚙️ Dashboard Settings")
+
+st.sidebar.info(
+    "Upload your dataset or use the sample data "
+    "generated by this application."
+)
+
+uploaded_file = st.sidebar.file_uploader(
+    "Upload CSV Dataset",
+    type=["csv"]
+)
+
+pkl_file = st.sidebar.file_uploader(
+    "Upload Evaluation PKL File",
+    type=["pkl"]
+)
+
+st.sidebar.markdown("---")
+
+st.sidebar.subheader("DBSCAN Settings")
+
+eps_value = st.sidebar.slider(
+    "Epsilon (EPS)",
+    min_value=0.1,
+    max_value=5.0,
+    value=0.5,
+    step=0.1
+)
+
+min_samples = st.sidebar.slider(
+    "Minimum Samples",
+    min_value=2,
+    max_value=20,
+    value=5
+)
+
+st.sidebar.subheader("K-Means Settings")
+
+clusters = st.sidebar.slider(
+    "Number of Clusters",
+    min_value=2,
+    max_value=10,
+    value=3
+)
+
+
+# ============================================================
+# 5. LOAD DATASET
+# ============================================================
+
+st.header("📁 Dataset Overview")
+
+if uploaded_file is not None:
+
+    # Read the uploaded CSV file
+    df = pd.read_csv(uploaded_file)
+
+else:
+
+    # Generate sample data if no CSV is uploaded
+    from sklearn.datasets import make_blobs
+
+    sample_data, _ = make_blobs(
+        n_samples=300,
+        centers=4,
+        n_features=3,
+        random_state=42
+    )
+
+    df = pd.DataFrame(
+        sample_data,
+        columns=["Feature 1", "Feature 2", "Feature 3"]
+    )
+
+    st.warning(
+        "Sample dataset is being used. "
+        "Upload your own CSV file for real analysis."
+    )
+
+
+# Select numerical columns only
+
+numeric_df = df.select_dtypes(include=np.number)
+
+if numeric_df.empty or len(numeric_df) < 3:
+
+    st.error(
+        "Your dataset must contain at least one numerical "
+        "column and three rows."
+    )
+
+    st.stop()
+
+
+# Display dataset information
+
+col1, col2, col3, col4 = st.columns(4)
+
+col1.metric("Total Records", f"{len(df):,}")
+col2.metric("Total Features", len(df.columns))
+col3.metric("Numerical Features", len(numeric_df.columns))
+col4.metric(
+    "Missing Values",
+    int(numeric_df.isnull().sum().sum())
+)
+
+st.subheader("Dataset Preview")
+
+st.dataframe(df.head(10), use_container_width=True)
+
+with st.expander("View Dataset Statistics"):
+
+    st.write(numeric_df.describe())
+
+with st.expander("Understand Your Dataset"):
+
+    st.write("""
+    - **Rows:** Number of observations in your dataset.
+    - **Columns:** Variables or features.
+    - **Missing Values:** Empty numerical entries.
+    - **Mean:** Average value of a feature.
+    - **Standard Deviation:** Measures how spread out values are.
+    """)
+
+
+# ============================================================
+# 6. DATA PREPROCESSING
+# ============================================================
+
+st.markdown("---")
+st.header("🧹 Data Preprocessing")
+
+# Replace missing numerical values with column averages
+
+clean_df = numeric_df.copy()
+
+clean_df = clean_df.replace(
+    [np.inf, -np.inf],
+    np.nan
+)
+
+clean_df = clean_df.fillna(
+    clean_df.mean()
+)
+
+# Standardization puts features on a comparable scale
+
+scaler = StandardScaler()
+
+scaled_data = scaler.fit_transform(clean_df)
+
+st.success(
+    "Numerical data cleaned and standardized successfully."
+)
+
+st.info(
+    "StandardScaler transforms features so they have "
+    "approximately zero mean and unit variance. "
+    "This helps distance-based clustering algorithms."
+)
+
+
+# ============================================================
+# 7. TRAINING MODELS
+# ============================================================
+
+st.markdown("---")
+st.header("🤖 Model Training")
+
+if st.button("🚀 Train Both Clustering Models", use_container_width=True):
+
+    with st.spinner("Training DBSCAN and K-Means..."):
+
+        # DBSCAN model
+        dbscan_model = DBSCAN(
+            eps=eps_value,
+            min_samples=min_samples
+        )
+
+        dbscan_labels = dbscan_model.fit_predict(scaled_data)
+
+        # K-Means model
+        kmeans_model = KMeans(
+            n_clusters=clusters,
+            random_state=42,
+            n_init=10
+        )
+
+        kmeans_labels = kmeans_model.fit_predict(scaled_data)
+
+        # Save results in session state
+        st.session_state["dbscan_labels"] = dbscan_labels
+        st.session_state["kmeans_labels"] = kmeans_labels
+        st.session_state["dbscan_model"] = dbscan_model
+        st.session_state["kmeans_model"] = kmeans_model
+        st.session_state["scaled_data"] = scaled_data
+        st.session_state["clean_df"] = clean_df
+        st.session_state["scaler"] = scaler
+
+    st.success("Both models trained successfully!")
+
+
+# ============================================================
+# 8. MODEL STATUS
+# ============================================================
+
+st.markdown("---")
+st.header("📊 Model Training Status")
+
+if "dbscan_labels" in st.session_state:
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.success("DBSCAN: Trained successfully")
+
+    with col2:
+        st.success("K-Means: Trained successfully")
+
+else:
+
+    st.warning(
+        "Models have not been trained in this application session. "
+        "Click the training button above."
+    )
+
+
+# ============================================================
+# 9. EVALUATION METRICS
+# ============================================================
+
+def calculate_metrics(data, labels):
+
+    # Remove DBSCAN noise points (label -1)
+    # before calculating the internal cluster metrics.
+
+    valid_mask = labels != -1
+
+    valid_data = data[valid_mask]
+    valid_labels = labels[valid_mask]
+
+    number_of_clusters = len(np.unique(valid_labels))
+
+    # Metrics require at least 2 clusters
+    # and fewer clusters than observations.
+
+    if (
+        number_of_clusters < 2
+        or number_of_clusters >= len(valid_labels)
+    ):
+
+        return {
+            "Clusters": number_of_clusters,
+            "Silhouette Score": np.nan,
+            "Davies-Bouldin Score": np.nan,
+            "Calinski-Harabasz Score": np.nan
+        }
+
+    return {
+        "Clusters": number_of_clusters,
+
+        "Silhouette Score": silhouette_score(
+            valid_data, valid_labels
+        ),
+
+        "Davies-Bouldin Score": davies_bouldin_score(
+            valid_data, valid_labels
+        ),
+
+        "Calinski-Harabasz Score": calinski_harabasz_score(
+            valid_data, valid_labels
+        )
+    }
+
+
+# ============================================================
+# 10. DISPLAY MODEL PERFORMANCE
+# ============================================================
+
+st.markdown("---")
+st.header("🏆 Model Performance Evaluation")
+
+if "dbscan_labels" in st.session_state:
+
+    dbscan_labels = st.session_state["dbscan_labels"]
+    kmeans_labels = st.session_state["kmeans_labels"]
+
+    dbscan_metrics = calculate_metrics(
+        scaled_data, dbscan_labels
+    )
+
+    kmeans_metrics = calculate_metrics(
+        scaled_data, kmeans_labels
+    )
+
+    results = pd.DataFrame(
+        [dbscan_metrics, kmeans_metrics],
+        index=["DBSCAN", "K-Means"]
+    )
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "DBSCAN Clusters",
+        int(dbscan_metrics["Clusters"])
+    )
+
+    col2.metric(
+        "K-Means Clusters",
+        int(kmeans_metrics["Clusters"])
+    )
+
+    col3.metric(
+        "DBSCAN Noise Points",
+        int(np.sum(dbscan_labels == -1))
+    )
+
+    st.subheader("Evaluation Results")
+
+    st.dataframe(
+        results.style.format("{:.4f}", na_rep="N/A"),
+        use_container_width=True
+    )
+
+    st.subheader("Understanding Evaluation Metrics")
+
+    with st.expander("What is Silhouette Score?"):
+
+        st.write("""
+        Silhouette Score measures how well data points
+        fit within their assigned clusters.
+
+        Range: -1 to +1.
+
+        - Near +1: Clusters are well separated.
+        - Near 0: Clusters overlap.
+        - Negative: Some points may be assigned poorly.
+        """)
+
+    with st.expander("What is Davies-Bouldin Score?"):
+
+        st.write("""
+        Measures similarity between clusters.
+
+        A lower score generally indicates better
+        separation and compactness.
+        """)
+
+    with st.expander("What is Calinski-Harabasz Score?"):
+
+        st.write("""
+        Compares between-cluster separation with
+        within-cluster dispersion.
+
+        A higher score generally indicates
+        better-defined clusters.
+        """)
+
+    st.subheader("Model Comparison Chart")
+
+    comparison = results[
+        [
+            "Silhouette Score",
+            "Davies-Bouldin Score",
+            "Calinski-Harabasz Score"
+        ]
+    ].reset_index(names="Model")
+
+    # Normalize metrics separately for easier visual comparison.
+    # This chart is for visualization, not a replacement
+    # for the original metric values.
+
+    normalized = comparison.copy()
+
+    for column in comparison.columns[1:]:
+
+        values = comparison[column]
+
+        if values.notna().all() and values.max() != values.min():
+
+            normalized[column] = (
+                values - values.min()
+            ) / (
+                values.max() - values.min()
+            )
+
+        else:
+            normalized[column] = 0
+
+    chart = px.bar(
+        normalized.melt(
+            id_vars="Model",
+            var_name="Metric",
+            value_name="Normalized Score"
+        ),
+        x="Metric",
+        y="Normalized Score",
+        color="Model",
+        barmode="group",
+        color_discrete_sequence=[
+            "#6C63FF", "#00BFA6"
+        ],
+        title="Normalized Model Performance Comparison"
+    )
+
+    st.plotly_chart(chart, use_container_width=True)
+
+else:
+
+    st.info("Train the models to view evaluation results.")
+
+
+# ============================================================
+# 11. CLUSTER VISUALIZATION USING PCA
+# ============================================================
+
+st.markdown("---")
+st.header("🎨 Cluster Visualization")
+
+if "dbscan_labels" in st.session_state:
+
+    # PCA reduces multiple features to two dimensions
+    # so we can display clusters on a 2D scatter plot.
+
+    pca = PCA(n_components=2)
+
+    reduced_data = pca.fit_transform(
+        scaled_data
+    )
+
+    visualization_df = pd.DataFrame(
+        reduced_data,
+        columns=["PCA Component 1", "PCA Component 2"]
+    )
+
+    visualization_df["DBSCAN Cluster"] = (
+        st.session_state["dbscan_labels"].astype(str)
+    )
+
+    visualization_df["K-Means Cluster"] = (
+        st.session_state["kmeans_labels"].astype(str)
+    )
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+
+        st.subheader("DBSCAN Clusters")
+
+        fig1 = px.scatter(
+            visualization_df,
+            x="PCA Component 1",
+            y="PCA Component 2",
+            color="DBSCAN Cluster",
+            color_discrete_sequence=px.colors.qualitative.Bold,
+            title="DBSCAN Cluster Distribution"
+        )
+
+        st.plotly_chart(fig1, use_container_width=True)
+
+    with col2:
+
+        st.subheader("K-Means Clusters")
+
+        fig2 = px.scatter(
+            visualization_df,
+            x="PCA Component 1",
+            y="PCA Component 2",
+            color="K-Means Cluster",
+            color_discrete_sequence=px.colors.qualitative.Set2,
+            title="K-Means Cluster Distribution"
+        )
+
+        st.plotly_chart(fig2, use_container_width=True)
+
+    st.caption(
+        "PCA is used only to display the high-dimensional "
+        "data in two dimensions. Clustering was performed "
+        "on the standardized original numerical features."
+    )
+
+else:
+
+    st.info("Train both models to generate cluster visualizations.")
+
+
+# ============================================================
+# 12. HISTOGRAMS
+# ============================================================
+
+st.markdown("---")
+st.header("📈 Feature Distribution Analysis")
+
+selected_feature = st.selectbox(
+    "Choose a numerical feature",
+    clean_df.columns
+)
+
+histogram = px.histogram(
+    clean_df,
+    x=selected_feature,
+    nbins=30,
+    color_discrete_sequence=["#FF9F43"],
+    title=f"Distribution of {selected_feature}"
+)
+
+histogram.update_layout(
+    template="plotly_white"
+)
+
+st.plotly_chart(
+    histogram,
+    use_container_width=True
+)
+
+
+# ============================================================
+# 13. CLUSTER DISTRIBUTION
+# ============================================================
+
+if "dbscan_labels" in st.session_state:
+
+    st.markdown("---")
+    st.header("📊 Cluster Distribution")
+
+    distribution_df = pd.DataFrame({
+        "DBSCAN": st.session_state["dbscan_labels"],
+        "K-Means": st.session_state["kmeans_labels"]
+    })
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+
+        dbscan_counts = (
+            distribution_df["DBSCAN"]
+            .astype(str)
+            .value_counts()
+            .reset_index()
+        )
+
+        dbscan_counts.columns = ["Cluster", "Records"]
+
+        fig3 = px.pie(
+            dbscan_counts,
+            names="Cluster",
+            values="Records",
+            title="DBSCAN Cluster Distribution",
+            color_discrete_sequence=px.colors.qualitative.Bold,
+            hole=0.4
+        )
+
+        st.plotly_chart(fig3, use_container_width=True)
+
+    with col2:
+
+        kmeans_counts = (
+            distribution_df["K-Means"]
+            .astype(str)
+            .value_counts()
+            .reset_index()
+        )
+
+        kmeans_counts.columns = ["Cluster", "Records"]
+
+        fig4 = px.pie(
+            kmeans_counts,
+            names="Cluster",
+            values="Records",
+            title="K-Means Cluster Distribution",
+            color_discrete_sequence=px.colors.qualitative.Pastel,
+            hole=0.4
+        )
+
+        st.plotly_chart(fig4, use_container_width=True)
+
+
+# ============================================================
+# 14. DOWNLOAD RESULTS
+# ============================================================
+
+st.markdown("---")
+st.header("📥 Download Results")
+
+if "dbscan_labels" in st.session_state:
+
+    output_df = df.copy()
+
+    output_df["DBSCAN_Cluster"] = (
+        st.session_state["dbscan_labels"]
+    )
+
+    output_df["KMeans_Cluster"] = (
+        st.session_state["kmeans_labels"]
+    )
+
+    csv_data = output_df.to_csv(
+        index=False
+    ).encode("utf-8")
+
+    st.download_button(
+        label="Download Clustering Results",
+        data=csv_data,
+        file_name="clustering_results.csv",
+        mime="text/csv"
+    )
+
+    st.success(
+        "Your clustering results are ready to download."
+    )
+
+else:
+
+    st.info(
+        "Train both models before downloading clustering results."
+    )
+
+
+# ============================================================
+# 15. PROJECT INFORMATION
+# ============================================================
+
+st.markdown("---")
+
+st.header("📚 About This Project")
+
+st.markdown("""
+### DBSCAN
+
+DBSCAN stands for Density-Based Spatial Clustering
+of Applications with Noise.
+
+It groups data points based on their density
+and identifies unusual points as noise.
+
+### K-Means
+
+K-Means divides a dataset into a predefined
+number of clusters.
+
+It assigns each observation to the nearest
+cluster centre.
+
+### Project Objective
+
+The objective is to explore, visualize, and compare
+two unsupervised machine learning algorithms.
+
+""")
+
+st.markdown("---")
+
 st.markdown(
-    "<center>Built with ❤️ using Python, Streamlit and Plotly"
-    "</center>",
+    "<center>Built with ❤️ using Python and Streamlit</center>",
     unsafe_allow_html=True
 )
